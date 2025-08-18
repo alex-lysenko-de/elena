@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8"/>
+    <meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+    <title>ElenasStyle - Preisrechner</title>
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <script src="https://unpkg.com/vue@3/dist/vue.global.prod.js"></script>
+    <style>
+        body, html {
+            margin: 0;
+            padding: 0;
+            font-family: sans-serif;
+            max-width: 900px;
+            margin: auto;
+            background: #f9f9f9;
+        }
+
+
+        .layout {
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+            background: #f9f9f9;
+
+        }
+
+        header, footer {
+            background: #fff;
+            padding: 8px 12px;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+        }
+
+        .header-content {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .header-content .left,
+        .header-content .right {
+            display: flex;
+        }
+
+        main {
+            flex: 1;
+            overflow-y: auto;
+            padding: 10px;
+            padding-bottom: 80px;
+        }
+
+        .service, .discount-block {
+            background: white;
+            border-radius: 10px;
+            padding: 10px;
+            margin-bottom: 10px;
+            box-shadow: 0 2px 5px rgba(0, 0, 0, 0.1);
+        }
+
+        .service-row {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        label {
+            font-size: 16px;
+            transition: color 0.3s;
+        }
+
+        label.inactive {
+            color: #aaa;
+        }
+
+        .counter-controls {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .counter-controls.inactive {
+            opacity: 0.5;
+        }
+
+        .counter-input {
+            width: 60px;
+            text-align: center;
+            font-size: 16px;
+            padding: 4px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        .price-controls {
+            display: flex;
+            align-items: center;
+            gap: 5px;
+        }
+
+        .price-controls.inactive {
+            opacity: 0.5;
+        }
+
+        .price-input {
+            width: 60px;
+            text-align: center;
+            font-size: 16px;
+            padding: 4px;
+            border: 1px solid #ccc;
+            border-radius: 5px;
+        }
+
+        .note-input {
+            margin-top: 8px;
+            padding: 6px;
+            border-radius: 5px;
+            border: 1px solid #ccc;
+            font-size: 14px;
+            width: 90%;
+        }
+
+        .note-input:disabled {
+            background: #f0f0f0;
+            color: #888;
+        }
+
+        button {
+            font-size: 14px;
+            padding: 6px 10px;
+            border: none;
+            border-radius: 5px;
+            background: #007BFF;
+            color: white;
+            cursor: pointer;
+        }
+
+        button:disabled {
+            background: #ccc;
+            cursor: not-allowed;
+        }
+
+        .footer-content {
+            display: flex;
+            justify-content: flex-end;
+            align-items: center;
+            height: 40px;
+        }
+
+        .total {
+            font-size: 18px;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+<div id="app" class="layout">
+
+    <header>
+        <div class="header-content">
+            <div class="left">
+                <button @click="resetServices">Neue Kundin</button>
+            </div>
+
+            <div class="center">
+                <button @click="requestFullscreen">Fullscreen ↕</button>
+            </div>
+
+            <div class="right">
+                <button @click="exportData">Zur Rechnung &gt;&gt;</button>
+            </div>
+        </div>
+    </header>
+
+    <main>
+        <div class="services">
+            <div class="service" v-for="(s, i) in services.filter(s => s.id !== 'discount')" :key="i">
+                <div class="service-row">
+                    <label :class="{ inactive: !s.selected }">
+                        <input type="checkbox" v-model="s.selected"/> {{ s.title }}
+                    </label>
+
+                    <template v-if="s.counter">
+                        <div class="counter-controls" :class="{ inactive: !s.selected }">
+                            <button @click="changeCounter(s,-1)" :disabled="!s.selected || s.counterValue <= s.counter.min">–</button>
+                            <input type="number" onClick="this.select();" v-model.number="s.counterValue" @input="changeCounter(s)"
+                                   class="counter-input" :disabled="!s.selected"/>
+                            <button @click="changeCounter(s, 1)" :disabled="!s.selected">+</button>
+                        </div>
+                    </template>
+                    <div class="price-controls" :class="{ inactive: !s.selected }">
+                        <template v-if="s.price">
+                            <button @click="decrease(s)" :disabled="!s.selected || s.priceValue <= s.price.min">–</button>
+                        </template>
+                        <input type="number" onClick="this.select();" v-model.number="s.priceValue" class="price-input" :disabled="!s.selected"/>
+                        <template v-if="s.price">
+                            <button @click="increase(s)" :disabled="!s.selected">+</button>
+                        </template>
+                    </div>
+                </div>
+                <input v-if="s.selected" type="text" class="note-input" v-model="s.note" :maxlength="40" placeholder="Notiz"/>
+            </div>
+        </div>
+    </main>
+
+    <footer>
+        <div class="discount-block" v-if="discountService">
+            <div class="service-row">
+                <label :class="{ inactive: !discountService.selected }">
+                    <input type="checkbox" v-model="discountService.selected"/> Rabatt (€)
+                </label>
+
+                <div class="price-controls" :class="{ inactive: !discountService.selected }">
+                    <template v-if="discountService.price">
+                        <button @click="decrease(discountService)"
+                                :disabled="!discountService.selected || discountService.priceValue <= discountService.price.min">–
+                        </button>
+                    </template>
+                    <input type="number" onClick="this.select();" v-model.number="discountService.priceValue" class="price-input"
+                           :disabled="!discountService.selected"/>
+                    <template v-if="discountService.price">
+                        <button @click="increase(discountService)"
+                                :disabled="!discountService.selected || discountService.priceValue >= discountService.price.max">+
+                        </button>
+
+                    </template>
+                </div>
+
+
+            </div>
+            <input v-if="discountService.selected || discountService.note" type="text" class="note-input" v-model="discountService.note"
+                   :maxlength="45" placeholder="Notiz"/>
+        </div>
+
+        <div class="footer-content">
+            <div class="total">Gesamt: {{ discountedTotal.toFixed(2) }} €</div>
+        </div>
+    </footer>
+
+</div>
+
+<script>
+    const { createApp, ref, computed } = Vue;
+
+    createApp({
+        setup() {
+
+            const defaultServices = [
+                { id : "ss", title : "Strähnen-S", counter : { default : 0, min : 0, weight : 1.30, step : 1 }, defnote : "1,30€/st." },
+                { id : "sm", title : "Strähnen-M", counter : { default : 0, min : 0, weight : 1.80, step : 1 }, defnote : "1,80€/st." },
+                { id : "sl", title : "Strähnen-L", counter : { default : 0, min : 0, weight : 2.00, step : 1 }, defnote : "2,00€/st." },
+                {
+                    id : "sxl",
+                    title : "Strähnen-XL",
+                    counter : { default : 0, min : 0, weight : 2.50, step : 1 },
+                    defnote : "2,50€/st."
+                },
+                { id : "an", title : "Ansatz (1,0 - 1,5 cm)", price : { default : 35, min : 0, step : 1 } },
+                { id : "ap", title : "Zusätzliche Farbe", price : { default : 8, min : 0, step : 8 }, defnote : "je 10g +8€" },
+                { id : "wa", title : "Waschen", price : { default : 7, min : 5, step : 2 } },
+                { id : "ik", title : "Intensive Kur", price : { default : 5, min : 0, step : 5 } },
+                { id : "bh", title : "Behandlung", price : { default : 15, min : 0, step : 5 } },
+                { id : "fo", title : "Föhnen", price : { default : 20, min : 0, step : 4 } },
+                { id : "fs", title : "Selbst Föhnen", price : { default : 10, min : 5, step : 5 } },
+                { id : "st", title : "Styling", price : { default : 2, min : 0, step : 2 } },
+                { id : "lgf", title : "Loken/Glätten/Flechten", price : { default : 5, min : 0, step : 1 } },
+                {
+                    id : "snd",
+                    title : "Schneiden",
+                    price : { default : 25, min : 0, step : 1 },
+
+                },
+                { id : "fkb", title : "Farbkurbehandlung", price : { default : 15, min : 0, step : 5 }, defnote : "je 30g: +5€" },
+                { id : "vnp", title : "Vor-NachPigmentierung", price : { default : 2, min : 0, step : 2 } },
+                { id : "gls", title : "Gloßing", price : { default : 16, min : 0, step : 9 }, defnote : "min 16€, alle weiteren 30g: +9€" },
+                {
+                    id : "add",
+                    title : "Zusätzlich",
+                    price : { default : 4, min : 0, step : 1 },
+                    defnote : ""
+                },
+                { id : "di", title : "Rabatt", price : { default : 0, min : -500, max : 0, step : 1 } }
+            ];
+
+
+            const services = ref([]);
+
+            function loadFromLocalStorage() {
+                const saved = JSON.parse(localStorage.getItem('haareFormState')) || [];
+                services.value = defaultServices.map(item => {
+                    const s = saved.find(s => s.field_id === item.id);
+                    return {
+                        ...item,
+                        counterValue : s?.counterValue ?? (item.counter?.default ?? 0),
+                        counterWeight : item.counter?.weight ?? 1,
+                        priceValue : s?.price ?? (item.price?.default ?? 0),
+                        selected : s?.selected ?? false,
+                        note : s?.note ?? (item.defnote ?? ''),
+                    };
+                });
+            }
+
+
+            function increase(s) {
+                if (!s.price) return;
+                const step = s.price.step ?? 1;
+                const max = s.price.max;
+                if (typeof max === 'number') {
+                    s.priceValue = Math.min(s.priceValue + step, max);
+                } else {
+                    s.priceValue += step;
+                }
+            }
+
+            function decrease(s) {
+                if (!s.price) return;
+                const step = s.price.step ?? 1;
+                const min = s.price.min ?? 0;
+                s.priceValue = Math.max(s.priceValue - step, min);
+            }
+
+            function changePrice(s, incDec = 0) {
+
+                let step = 1;
+                let defaultPrice = 0;
+                let min = 0;
+                let max = 65535;
+
+                if (s.price) {
+                    step = s.price.step ?? 1;
+                    min = s.price.min ?? 0;
+                    max = s.price.max ?? 65535;
+                    defaultPrice = s.price.default ?? 0;
+                }
+
+                if (incDec === 0) {
+                    // counter has changed
+
+                    s.priceValue = defaultPrice + Math.round(s.counterValue * s.counter.weight)
+
+                } else {
+                    step *= incDec;
+                    s.priceValue += step;
+                }
+                if (s.priceValue > max) {
+                    s.priceValue = max;
+                }
+                if (s.priceValue < min) {
+                    s.priceValue = min;
+                }
+
+            }
+
+            function changeCounter(s, incDec = 0) {
+                if (!s.counter) return;
+                let step = s.counter.step ?? 1;
+                step *= incDec;
+                const min = s.counter.min ?? 0;
+                const max = s.counter.max ?? 65535;
+                s.counterValue += step;
+                if (s.counterValue > max) {
+                    s.counterValue = max;
+                }
+                if (s.counterValue < min) {
+                    s.counterValue = min;
+                }
+                changePrice(s);
+            }
+
+            function requestFullscreen() {
+                const element = document.getElementById('app');
+                if (element.requestFullscreen) {
+                    return element.requestFullscreen();
+                } else if (element.webkitRequestFullscreen) {       // Safari
+                    return element.webkitRequestFullscreen();
+                } else if (element.mozRequestFullScreen) {          // Firefox
+                    return element.mozRequestFullScreen();
+                } else if (element.msRequestFullscreen) {           // IE/Edge
+                    return element.msRequestFullscreen();
+                }
+
+            }
+
+            const discountService = computed(() => services.value.find(s => s.id === 'discount'));
+
+            const discountedTotal = computed(() => {
+                return Math.max(0, services.value.reduce((sum, s) => s.selected ? sum + s.priceValue : sum, 0));
+            });
+
+            function exportData() {
+                const data = services.value.map(s => ({
+                    field_id : s.id,
+                    title : s.title,
+                    price : s.priceValue,
+                    selected : s.selected,
+                    counterValue : s.counterValue,
+                    note : s.note
+                }));
+
+                localStorage.setItem('haareFormState', JSON.stringify(data));
+                let targetUrl = "https://www.elenasstyle.de/prr2";
+                targetUrl = 'index2.html';
+                const strData = encodeServices(data);
+                location.href = targetUrl + '?p=' + strData;
+            }
+
+            function resetServices() {
+                localStorage.removeItem('haareFormState');
+                loadFromLocalStorage();
+            }
+
+            loadFromLocalStorage();
+
+            //------------------------------- encode - decode url --------------------------------------------
+            /**
+             * Кодирует массив выбранных услуг в компактную строку.
+             * @param {Array} items - [{ id, selected, counterValue?, price?, note? }]
+             * @returns {string} - Строка формата 'ss,sm=10,#note'
+             */
+            function encodeServices(items) {
+                const parts = [];
+                items.forEach(item => {
+                        if (!item.selected) return;
+
+                        let part = item.field_id;
+
+                        // counter-сервисы
+                        if (item.price) {
+                            part += '=' + Math.round(item.price * 100);
+
+                        }
+
+                        if (item.note) {
+                            part += '~' + encodeURIComponent(item.note);
+                        }
+                        parts.push(part);
+                    }
+                );
+                return parts.join(',');
+            }
+
+
+            // -----------------------------------------------------------------------------------------------
+            return {
+                services,
+                discountService,
+                increase,
+                decrease,
+                discountedTotal,
+                exportData,
+                resetServices,
+                changeCounter,
+                changePrice,
+                requestFullscreen
+            };
+        }
+    }).mount('#app');
+</script>
+</body>
+</html>
