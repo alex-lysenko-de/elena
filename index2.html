@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <title>Kassenbeleg</title>
+    <link rel="icon" type="image/png" href="favicon.png" />
+    <style>
+        .receipt-container {
+            display: flex;
+            font-family: monospace;
+            font-size: 2.2em;
+            white-space: pre;
+            margin: 2rem;
+            background: #fdfdfd;
+        }
+
+        #receipt {
+            background: #fff;
+            padding: 2rem;
+            border: 1px solid #ccc;
+            width: 53ch;
+        }
+
+        .btn-wrapper-left {
+            text-align: left;
+            margin-bottom: 1rem;
+        }
+
+        #back-btn {
+            background: #ccc;
+            color: white;
+            border: none;
+            padding: 0.5rem 1rem;
+            border-radius: 5px;
+            cursor: pointer;
+        }
+
+        .discount {
+            color: red;
+        }
+    </style>
+</head>
+<body>
+<div class="btn-wrapper-left">
+    <button id="back-btn">&lt;&lt;&nbsp;Zurück</button>
+</div>
+<div class="receipt-container">
+    <div id="receipt"></div>
+</div>
+<script>
+    //------------------------------- encode - decode url --------------------------------------------
+    const defaultServices = [
+        { id : "ss", title : "Strähnen-S", counter : { default : 0, min : 0, weight : 1.30, step : 1 }, defnote : "1,30€/st." },
+        { id : "sm", title : "Strähnen-M", counter : { default : 0, min : 0, weight : 1.80, step : 1 }, defnote : "1,80€/st." },
+        { id : "sl", title : "Strähnen-L", counter : { default : 0, min : 0, weight : 2.00, step : 1 }, defnote : "2,00€/st." },
+        {
+            id : "sxl",
+            title : "Strähnen-XL",
+            counter : { default : 0, min : 0, weight : 2.50, step : 1 },
+            defnote : "2,50€/st."
+        },
+        { id : "an", title : "Ansatz (1,0 - 1,5 cm)", price : { default : 35, min : 0, step : 1 } },
+        { id : "ap", title : "Zusätzliche Farbe", price : { default : 8, min : 0, step : 8 }, defnote : "je 10g +8€" },
+        { id : "wa", title : "Waschen", price : { default : 7, min : 5, step : 2 } },
+        { id : "ik", title : "Intensive Kur", price : { default : 5, min : 0, step : 5 } },
+        { id : "bh", title : "Behandlung", price : { default : 15, min : 0, step : 5 } },
+        { id : "fo", title : "Föhnen", price : { default : 20, min : 0, step : 4 } },
+        { id : "fs", title : "Selbst Föhnen", price : { default : 10, min : 5, step : 5 } },
+        { id : "st", title : "Styling", price : { default : 2, min : 0, step : 2 } },
+        { id : "lgf", title : "Loken/Glätten/Flechten", price : { default : 5, min : 0, step : 1 } },
+        {
+            id : "snd",
+            title : "Schneiden",
+            price : { default : 25, min : 0, step : 5 },
+
+        },
+        { id : "fkb", title : "Farbkurbehandlung", price : { default : 15, min : 0, step : 5 }, defnote : "je 30g: +5€" },
+        { id : "vnp", title : "Vor-NachPigmentierung", price : { default : 2, min : 0, step : 2 } },
+        { id : "gls", title : "Gloßing", price : { default : 16, min : 0, step : 9 }, defnote : "min 16€, alle weiteren 30g: +9€" },
+        {
+            id : "add",
+            title : "Zusätzlich",
+            price : { default : 4, min : 0, step : 1 },
+            defnote : ""
+        },
+        { id : "di", title : "Rabatt", price : { default : 0, min : -500, max : 0, step : 1 } }
+    ];
+
+    /**
+     * Кодирует массив выбранных услуг в компактную строку.
+     * @param {Array} items - [{ id, selected, counterValue?, price?, note? }]
+     * @returns {string} - Строка формата 'ss,sm=10,#note'
+     */
+
+
+    /**
+     * Декодирует строку параметра p обратно в массив объектов для чека.
+     * @param {string} str - Строка p без префикса 'p='
+     * @returns {Array} - [{ field_id, title, price, selected, counterValue, note }]
+     */
+    function decodeServices(str) {
+        if (!str) return [];
+
+        return str.split(',').map(part => {
+
+            let [main, notePart] = part.split('~');
+            let [id, val] = main.split('=');
+            let def = defaultServices.find(s => s.id === id);
+            if (!def) {
+               def = {id: id, title : id};
+            }
+            if (!val) {
+                val = 0;
+            }
+            const cents = Number(val);
+
+            return {
+                field_id : def.id,
+                title : def.title,
+                selected : true,
+                price : +(cents / 100).toFixed(2),
+                note : notePart ? decodeURIComponent(notePart) : (def.defnote || '')
+            };
+        });
+    }
+
+    // -----------------------------------------------------------------------------------------------
+    const backBtn = document.getElementById('back-btn');
+    backBtn.addEventListener('click', function () {
+        history.back();
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const strdata = window.location.search ?? '';
+    const data = decodeServices(strdata.substring(3));
+
+
+    const receipt = document.getElementById('receipt');
+
+    const lineWidth = 53; // ширина линии (в символах, с учётом шрифта monospace)
+    const priceWidth = 7; // например: "123.45 €" = 7 символов
+    const titleMaxWidth = lineWidth - priceWidth - 1; // -1 на пробел между колонками
+
+    function formatLine(title, price, bSelectPrice = false) {
+        const paddedTitle = title.length > titleMaxWidth
+            ? title.slice(0, titleMaxWidth - 1) + '…'
+            : title.padEnd(titleMaxWidth, ' ');
+
+        let formattedPrice = price.toFixed(2).padStart(priceWidth - 2, ' ') + ' €';
+        if (bSelectPrice) {
+            formattedPrice = '<b>' + formattedPrice + '</b>';
+        }
+        return paddedTitle + ' ' + formattedPrice;
+    }
+
+
+
+    let total = 0;
+    let discountItem = null;
+    let lines = [];
+
+    lines.push("******************** KASSENBELEG ********************\n");
+
+    data.forEach(item => {
+        if (item.field_id === 'discount') {
+            discountItem = item;
+            return;
+        }
+        if (item.selected) {
+            lines.push(formatLine(item.title, item.price));
+            if (item.note) {
+                lines.push("  > " + item.note);
+            }
+            total += item.price;
+        }
+    });
+
+    lines.push("\n" + "-".repeat(lineWidth));
+
+    let bDiscount = discountItem && discountItem.selected
+    lines.push(formatLine("SUMME:", total, !bDiscount));
+
+    if (bDiscount) {
+        const finalTotal = total + discountItem.price;
+        //lines.push("\n--- RABATT -------------------");
+        lines.push(formatLine(discountItem.title, discountItem.price));
+        if (discountItem.note) {
+            lines.push("  > " + discountItem.note);
+        }
+        lines.push("\n" + formatLine("ENDSUMME:", finalTotal, bDiscount));
+    }
+
+    lines.push("\n" + "*".repeat(lineWidth));
+    lines.push("            Vielen Dank für Ihren Besuch!");
+
+    receipt.innerHTML = lines.join("\n");
+</script>
+</body>
+</html>
